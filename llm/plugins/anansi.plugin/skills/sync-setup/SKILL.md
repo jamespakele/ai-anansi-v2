@@ -8,7 +8,7 @@ description: >
   side (via SSH if available), and verifies the invariants: Receive-Only
   client, Tailscale-only transport (not relaying), and a sample file
   round-trips. The local cache is VIEW-ONLY — never edit files here; all
-  changes re-enter through anansi (anansi-remember / wiki-sync).
+  changes re-enter through anansi (anansi-remember / wiki-rebuild).
 argument-hint: "[--host <vps-tailscale-name>] [--user <ssh-user>]"
 ---
 
@@ -23,7 +23,7 @@ the anansi `llm-wiki` cache from the VPS. The VPS runs Syncthing Send-Only,
 bound to its Tailscale interface. This machine runs Syncthing Receive-Only
 and pulls over the tailnet. The cache on this machine is a read-only mirror
 for Obsidian browsing — never edit it; modifications go through anansi
-(`anansi-remember`, `wiki-sync`), and the next sync reflects them.
+(`anansi-remember`, `wiki-rebuild`), and the next sync reflects them.
 
 ---
 
@@ -276,7 +276,7 @@ conflicts will be archived to `.stversions/` and auto-cleaned after 7 days.
 • Versioning: simple (keep 5, cleanout 7d)
 • Transport: Tailscale (100.118.188.14:22000) — relay: no
 • Sample round-trip: pass
-• Reminder: ~/llm-wiki is VIEW-ONLY. Edits via anansi-remember / wiki-sync.
+• Reminder: ~/llm-wiki is VIEW-ONLY. Edits via anansi-remember / wiki-rebuild.
 ```
 
 ## Done

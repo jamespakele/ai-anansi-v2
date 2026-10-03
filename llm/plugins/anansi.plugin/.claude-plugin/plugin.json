@@ -1,7 +1,7 @@
 {
   "name": "anansi",
   "version": "0.8.0",
-  "description": "PARA atomization pipeline for Anansi. Skills: para-process, para-projects-areas, para-resource-entities, sb-atomize, r2-remember, anansi-atom, anansi-update, anansi-delete, anansi-purge, anansi-ingest-file, anansi-recompose, scaffold-template. Pairs with the standalone smart-brevity skill for single-document compression.",
+  "description": "PARA atomization pipeline for Anansi. Skills: anansi-remember, anansi-atom, anansi-update, anansi-delete, anansi-archive, anansi-purge, anansi-relate, anansi-recall, anansi-recompose, anansi-ingest-file, anansi-init-wiki, anansi-new-entity-type, scaffold-template, para-process, para-projects-areas, para-resource-entities, sb-atomize, web-tender, web-tender-audit, sync-setup, skill-execute, anansi-help, wiki-recall, wiki-recompose, wiki-rebuild. Deprecated, kept for reference only (removed in a future cleanup): anansi-digest, wiki-ingest-atomized, wiki-purge, wiki-relate. Pairs with the standalone smart-brevity skill for single-document compression.",
   "author": {
     "name": "Pakele.ai",
     "email": "james@pakele.ai"
