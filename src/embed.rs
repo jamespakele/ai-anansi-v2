@@ -91,27 +91,47 @@ pub async fn gemini_embed(api_key: &str, text: &str, model: &str) -> Result<Vec<
 /// Dimension is fixed by the chosen model; nomic-embed-text returns 768,
 /// which matches the pgvector column in this deployment.
 pub struct OllamaEmbed {
-    pub url: String,     // e.g. http://localhost:11434
-    pub model: String,   // e.g. nomic-embed-text
 }
 
 /// One model identity for generation, DB upsert and similarity lookup.
 pub fn embed_model(config: &crate::config::LlmConfig) -> String {
-    config.embed_model.clone().unwrap_or_else(|| match config.backend.as_str() {
+    if let Some(e) = &config.embed {
+        return e.model.clone();
+    }
+    match config.backend.as_str() {
         "gemini" => DEFAULT_EMBED_MODEL.to_string(),
         _ => "nomic-embed-text".to_string(),
     })
 }
 
-/// Route to the configured embed backend: Ollama (local model) or Gemini REST.
+/// Route to the configured embed backend: an explicit `[llm.embed]` section when
+/// present, otherwise follow the text-generation backend as before.
 pub async fn embed_text(config: &crate::config::LlmConfig, text: &str) -> Result<Vec<f32>> {
     let model = embed_model(config);
+    if let Some(e) = &config.embed {
+        return match e.backend.as_str() {
+            "gemini" => {
+                let api_key = e.api_key.as_ref()
+                    .or_else(|| config.gemini.as_ref().and_then(|g| g.api_key.as_ref()))
+                    .cloned()
+                    .ok_or_else(|| anyhow!("embed backend 'gemini' requires an API key"))?;
+                gemini_embed(&api_key, text, &model).await
+            }
+            _ => OllamaEmbed {
+                url: e.url.clone(),
+                model: model.clone(),
+                timeout_s: e.timeout_s.unwrap_or(120),
+            }
+            .embed(text)
+            .await,
+        };
+    }
     if config.backend == "gemini" {
         let api_key = config.gemini.as_ref().and_then(|g| g.api_key.clone())
             .ok_or_else(|| anyhow!("gemini backend requires ANANSI_GEMINI_API_KEY"))?;
         return gemini_embed(&api_key, text, &model).await;
     }
-    OllamaEmbed { url: config.url.clone(), model }.embed(text).await
+    OllamaEmbed { url: config.url.clone(), model, timeout_s: 120 }.embed(text).await
 }
 
 impl OllamaEmbed {

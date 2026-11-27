@@ -11,10 +11,16 @@ model = "qwen2.5:14b"
 n_ctx = 16384
 timeout_s = 600
 
-[llm.decomposition]
-temperature = 0.2
-max_tokens = 4096
-json_mode = false
+# ── Embeddings (independent of the generation backend) ───────────────────────
+# Declaring this section decouples embeddings from [llm]: the generation model
+# may be Gemini/OpenRouter/whatever while embeddings come from a local Ollama
+# model, unaffected by generation-side API keys and backend switching.
+# Omit to let embeddings follow the generation backend as before.
+#
+# [llm.embed]
+# backend = "ollama"                              # or "gemini"
+# url      = "http://host.docker.internal:11434"  # default when backend = ollama
+# model    = "nomic-embed-text"                   # must produce 768-dim vectors
 
 [llm.extraction]
 temperature = 0.2

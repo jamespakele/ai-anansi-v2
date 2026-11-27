@@ -67,10 +67,39 @@ pub struct LlmConfig {
     pub gemini: Option<GeminiConfig>,
     #[serde(default)]
     pub openrouter: Option<OpenRouterConfig>,
-    /// Optional explicit embedding model override (e.g. "nomic-embed-text")
+    /// Independent embedding provider. Setting this decouples embeddings from
+    /// the text-generation backend: the LLM may run Gemini (or whatever) while
+    /// embeddings come from a local Ollama model, unaffected by generation-side
+    /// API keys, quotas or backend switching.
     #[serde(default)]
-    pub embed_model: Option<String>,
+    pub embed: Option<EmbedConfig>,
 }
+
+/// Where embeddings come from. Decoupled from `[llm]` backend so that env-var
+/// injection of a generation-side API key cannot silently choose the embedder.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EmbedConfig {
+    /// "ollama" (default when this section is present) or "gemini".
+    #[serde(default = "embed_default_backend")]
+    pub backend: String,
+    /// Base URL for the backend, e.g. http://host.docker.internal:11434
+    #[serde(default = "embed_default_ollama_url")]
+    pub url: String,
+    /// Model name, e.g. nomic-embed-text (768-dim, matches the pgvector column)
+    pub model: String,
+    /// Request timeout in seconds (default 120)
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+    /// Gemini REST key, only used when backend = "gemini"
+    pub api_key: Option<String>,
+}
+
+fn embed_default_backend() -> String { "ollama".to_string() }
+fn embed_default_ollama_url() -> String {
+    std::env::var("ANANSI_EMBED_URL")
+        .unwrap_or_else(|_| "http://host.docker.internal:11434".to_string())
+}
+fn embed_default_timeout() -> Option<u64> { Some(120) }
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct GeminiConfig {
@@ -199,7 +228,7 @@ impl Default for Config {
                 synthesis: InferSettings::default(),
                 gemini: None,
                 openrouter: None,
-                embed_model: None,
+                embed: None,
             },
             server: ServerConfig::default(),
             pipeline: PipelineConfig::default(),
@@ -456,6 +485,21 @@ impl Config {
             if config.llm.backend == "ollama" {
                 config.llm.backend = "gemini".to_string();
             }
+            // Independent embed provider: a generation-side Gemini key must not
+            // silently choose the embedding backend. Only an explicit [llm.embed]
+            // section or ANANSI_EMBED_* variables do that.
+        }
+        if let Ok(model) = std::env::var("ANANSI_EMBED_MODEL") {
+            let embed = config.llm.embed.get_or_insert(
+                crate::config::EmbedConfig {
+                    backend: embed_default_backend(),
+                    url: embed_default_ollama_url(),
+                    model: String::new(),
+                    timeout_s: embed_default_timeout(),
+                    api_key: None,
+                },
+            );
+            embed.model = model;
         }
         if let Ok(key) = std::env::var("ANANSI_OPENROUTER_API_KEY") {
             config.llm.openrouter.get_or_insert_default().api_key = Some(key);

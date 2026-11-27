@@ -71,6 +71,8 @@ jobs:
 
           environment-variables: |
             ANANSI_GEMINI_API_KEY=${{ secrets.ANANSI_GEMINI_API_KEY }}
+            ANANSI_EMBED_URL=${{ vars.ANANSI_EMBED_URL }}
+            ANANSI_EMBED_MODEL=${{ vars.ANANSI_EMBED_MODEL }}
             ANANSI_SKILL_TOKEN=${{ secrets.ANANSI_SKILL_TOKEN }}
             POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
             GIT_SHA=${{ github.sha }}

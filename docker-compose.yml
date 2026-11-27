@@ -43,6 +43,8 @@ services:
       # ./llm/plugins/anansi.plugin/skills -> /data/skills.
     environment:
       - ANANSI_GEMINI_API_KEY=${ANANSI_GEMINI_API_KEY:-}
+      - ANANSI_EMBED_URL=${ANANSI_EMBED_URL:-http://host.docker.internal:11434}
+      - ANANSI_EMBED_MODEL=${ANANSI_EMBED_MODEL:-nomic-embed-text}
       - ANANSI_SKILL_TOKEN=${ANANSI_SKILL_TOKEN:-}
       - ANANSI_OPENROUTER_API_KEY=${ANANSI_OPENROUTER_API_KEY:-}
       - ANANSI_PUBLIC_URL=https://anansi.pakele.ai
