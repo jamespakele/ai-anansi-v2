@@ -67,6 +67,9 @@ pub struct LlmConfig {
     pub gemini: Option<GeminiConfig>,
     #[serde(default)]
     pub openrouter: Option<OpenRouterConfig>,
+    /// Optional explicit embedding model override (e.g. "nomic-embed-text")
+    #[serde(default)]
+    pub embed_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -196,6 +199,7 @@ impl Default for Config {
                 synthesis: InferSettings::default(),
                 gemini: None,
                 openrouter: None,
+                embed_model: None,
             },
             server: ServerConfig::default(),
             pipeline: PipelineConfig::default(),

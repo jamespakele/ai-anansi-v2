@@ -3,6 +3,8 @@
 //! Calls `gemini-embedding-2` via Google's REST API to produce 768-dimensional
 //! float vectors. Uses the existing `reqwest` client (0.12, json + rustls-tls).
 
+use std::time::Duration;
+
 use anyhow::{anyhow, Result};
 use reqwest::Client;
 use serde_json::json;
@@ -40,9 +42,7 @@ pub async fn gemini_embed(api_key: &str, text: &str, model: &str) -> Result<Vec<
         text
     };
 
-    let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent?key={api_key}"
-    );
+    let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent");
 
     let body = json!({
         "model": format!("models/{model}"),
@@ -53,20 +53,20 @@ pub async fn gemini_embed(api_key: &str, text: &str, model: &str) -> Result<Vec<
         "outputDimensionality": EMBED_DIMS
     });
 
-    let client = Client::new();
+    static CLIENT: std::sync::LazyLock<Client> = std::sync::LazyLock::new(Client::new);
+    let client = &*CLIENT;
     let response = client
-        .post(&url)
+        .post(url)
+        .header("x-goog-api-key", api_key)
         .json(&body)
+        .timeout(Duration::from_secs(120))
         .send()
         .await?;
-
-    let status = response.status();
-    if !status.is_success() {
-        let body_text = response.text().await.unwrap_or_default();
-        return Err(anyhow!("Gemini embed API error {status}: {body_text}"));
-    }
-
-    let json: serde_json::Value = response.json().await?;
+    let json: serde_json::Value = {
+        let bytes = response.bytes().await?;
+        serde_json::from_slice(&bytes)
+            .map_err(|e| anyhow!("Gemini embed: invalid JSON response: {e}"))?
+    };
     let values = json["embedding"]["values"]
         .as_array()
         .ok_or_else(|| anyhow!("Gemini embed response missing embedding.values field"))?;
@@ -84,4 +84,66 @@ pub async fn gemini_embed(api_key: &str, text: &str, model: &str) -> Result<Vec<
     }
 
     Ok(vec)
+}
+
+
+/// Ollama embed request/response via the standard `/api/embed` endpoint.
+/// Dimension is fixed by the chosen model; nomic-embed-text returns 768,
+/// which matches the pgvector column in this deployment.
+pub struct OllamaEmbed {
+    pub url: String,     // e.g. http://localhost:11434
+    pub model: String,   // e.g. nomic-embed-text
+}
+
+/// One model identity for generation, DB upsert and similarity lookup.
+pub fn embed_model(config: &crate::config::LlmConfig) -> String {
+    config.embed_model.clone().unwrap_or_else(|| match config.backend.as_str() {
+        "gemini" => DEFAULT_EMBED_MODEL.to_string(),
+        _ => "nomic-embed-text".to_string(),
+    })
+}
+
+/// Route to the configured embed backend: Ollama (local model) or Gemini REST.
+pub async fn embed_text(config: &crate::config::LlmConfig, text: &str) -> Result<Vec<f32>> {
+    let model = embed_model(config);
+    if config.backend == "gemini" {
+        let api_key = config.gemini.as_ref().and_then(|g| g.api_key.clone())
+            .ok_or_else(|| anyhow!("gemini backend requires ANANSI_GEMINI_API_KEY"))?;
+        return gemini_embed(&api_key, text, &model).await;
+    }
+    OllamaEmbed { url: config.url.clone(), model }.embed(text).await
+}
+
+impl OllamaEmbed {
+    pub async fn embed(&self, text: &str) -> Result<Vec<f32>> {
+        let text = if text.len() > MAX_TEXT_BYTES {
+            let mut end = MAX_TEXT_BYTES;
+            while !text.is_char_boundary(end) { end -= 1; }
+            &text[..end]
+        } else { text };
+
+        let body = json!({ "model": self.model, "input": text });
+        static CLIENT: std::sync::LazyLock<Client> = std::sync::LazyLock::new(Client::new);
+        let client = &*CLIENT;
+        let response = client
+            .post(format!("{}/api/embed", self.url))
+            .json(&body)
+            .timeout(Duration::from_secs(120))
+            .send()
+            .await?;
+        let json: serde_json::Value = {
+            let bytes = response.bytes().await?;
+            serde_json::from_slice(&bytes)
+                .map_err(|e| anyhow!("Ollama embed: invalid JSON response: {e}"))?
+        };
+        let rows = json["embeddings"].as_array()
+            .ok_or_else(|| anyhow!("Ollama embed response missing embeddings array"))?;
+        let row = rows[0].as_array()
+            .ok_or_else(|| anyhow!("Ollama embed missing vector row"))?;
+        let vec: Vec<f32> = row.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect();
+        if vec.len() != EMBED_DIMS {
+            return Err(anyhow!("Unexpected embedding dimension: expected {EMBED_DIMS}, got {}", vec.len()));
+        }
+        Ok(vec)
+    }
 }

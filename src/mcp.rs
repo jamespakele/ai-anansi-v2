@@ -2217,24 +2217,10 @@ async fn tool_embed(state: McpState, id: Value, args: Value) -> Json<Value> {
         return json_rpc_err(id, -32000, "this anansi instance is read-only");
     }
 
-    let api_key = match ctx
-        .config
-        .llm
-        .gemini
-        .as_ref()
-        .and_then(|g| g.api_key.as_deref())
-    {
-        Some(k) => k.to_string(),
-        None => {
-            return json_rpc_err(
-                id,
-                -32000,
-                "No Gemini API key configured (set ANANSI_GEMINI_API_KEY)",
-            )
-        }
-    };
-
-    let model = embed::DEFAULT_EMBED_MODEL;
+    // Resolve the embedding backend/model once: generation, DB upsert and
+    // lookup all share it, so vectors never cross model families.
+    let config = ctx.config.llm.clone();
+    let model = embed::embed_model(&config);
 
     if let Some(note_id) = args.get("note_id").and_then(|v| v.as_str()) {
         // Single-note embed
@@ -2252,7 +2238,7 @@ async fn tool_embed(state: McpState, id: Value, args: Value) -> Json<Value> {
             note.content.as_deref().unwrap_or("")
         );
 
-        let vec = match embed::gemini_embed(&api_key, &text, model).await {
+        let vec = match embed::embed_text(&state.ctx.config.llm, &text).await {
             Ok(v) => v,
             Err(e) => return json_rpc_err(id, -32000, &format!("Embed failed: {e:#}")),
         };
@@ -2265,7 +2251,7 @@ async fn tool_embed(state: McpState, id: Value, args: Value) -> Json<Value> {
              ON CONFLICT (note_id, model) DO UPDATE SET embedding = EXCLUDED.embedding, embedded_at = EXCLUDED.embedded_at"
         )
         .bind(note_id)
-        .bind(model)
+        .bind(&model)
         .bind(vector)
         .bind(&now)
         .execute(&ctx.db)
@@ -2285,7 +2271,7 @@ async fn tool_embed(state: McpState, id: Value, args: Value) -> Json<Value> {
              (SELECT note_id FROM note_embeddings WHERE model = $1) \
              LIMIT 100",
         )
-        .bind(model)
+        .bind(&model)
         .fetch_all(&ctx.db)
         .await
         {
@@ -2313,7 +2299,7 @@ async fn tool_embed(state: McpState, id: Value, args: Value) -> Json<Value> {
                 note.content.as_deref().unwrap_or("")
             );
 
-            let vec = match embed::gemini_embed(&api_key, &text, model).await {
+            let vec = match embed::embed_text(&state.ctx.config.llm, &text).await {
                 Ok(v) => v,
                 Err(_) => {
                     errors += 1;
@@ -2329,7 +2315,7 @@ async fn tool_embed(state: McpState, id: Value, args: Value) -> Json<Value> {
                  ON CONFLICT (note_id, model) DO UPDATE SET embedding = EXCLUDED.embedding, embedded_at = EXCLUDED.embedded_at"
             )
             .bind(note_id)
-            .bind(model)
+            .bind(&model)
             .bind(vector)
             .bind(&now)
             .execute(&ctx.db)
@@ -2365,30 +2351,22 @@ async fn tool_search_semantic(state: McpState, id: Value, args: Value) -> Json<V
     };
 
     let limit = args.get("limit").and_then(|v| v.as_i64()).unwrap_or(10);
-    let model = args
-        .get("model")
-        .and_then(|v| v.as_str())
-        .unwrap_or(embed::DEFAULT_EMBED_MODEL)
-        .to_string();
-
-    let api_key = match ctx
-        .config
-        .llm
-        .gemini
-        .as_ref()
-        .and_then(|g| g.api_key.as_deref())
-    {
-        Some(k) => k.to_string(),
-        None => {
+    // Lookup must use the same model identity that generation and storage use.
+    // An explicit `model` argument is honoured only when it matches, so callers
+    // cannot silently query across model families.
+    let model = embed::embed_model(&state.ctx.config.llm);
+    if let Some(requested) = args.get("model").and_then(|v| v.as_str()) {
+        if requested != model {
             return json_rpc_err(
                 id,
                 -32000,
-                "No Gemini API key configured (set ANANSI_GEMINI_API_KEY)",
-            )
+                &format!("model '{requested}' does not match the configured embedding model '{model}'; \
+                         vectors are not comparable across models. Rebuild vectors with {model}."),
+            );
         }
     };
 
-    let vec = match embed::gemini_embed(&api_key, &query, &model).await {
+    let vec = match embed::embed_text(&state.ctx.config.llm, &query).await {
         Ok(v) => v,
         Err(e) => return json_rpc_err(id, -32000, &format!("Embed query failed: {e:#}")),
     };
