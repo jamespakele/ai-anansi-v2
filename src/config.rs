@@ -481,13 +481,13 @@ impl Config {
                 .with_context(|| format!("parsing ANANSI_MCP_PORT={port:?}"))?;
         }
         if let Ok(key) = std::env::var("ANANSI_GEMINI_API_KEY") {
+            // The key configures the Gemini capability (it stays available when
+            // backend = "gemini") but never decides the backend: the config file
+            // is authoritative for that. Independent embed provider: a
+            // generation-side Gemini key must not silently choose the embedding
+            // backend either — only an explicit [llm.embed] section or
+            // ANANSI_EMBED_* variables do that.
             config.llm.gemini.get_or_insert_default().api_key = Some(key);
-            if config.llm.backend == "ollama" {
-                config.llm.backend = "gemini".to_string();
-            }
-            // Independent embed provider: a generation-side Gemini key must not
-            // silently choose the embedding backend. Only an explicit [llm.embed]
-            // section or ANANSI_EMBED_* variables do that.
         }
         if let Ok(model) = std::env::var("ANANSI_EMBED_MODEL") {
             let embed = config.llm.embed.get_or_insert(
