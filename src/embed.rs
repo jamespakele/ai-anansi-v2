@@ -91,6 +91,9 @@ pub async fn gemini_embed(api_key: &str, text: &str, model: &str) -> Result<Vec<
 /// Dimension is fixed by the chosen model; nomic-embed-text returns 768,
 /// which matches the pgvector column in this deployment.
 pub struct OllamaEmbed {
+    pub url: String,
+    pub model: String,
+    pub timeout_s: u64,
 }
 
 /// One model identity for generation, DB upsert and similarity lookup.
@@ -101,7 +104,7 @@ pub fn embed_model(config: &crate::config::LlmConfig) -> String {
     match config.backend.as_str() {
         "gemini" => DEFAULT_EMBED_MODEL.to_string(),
         _ => "nomic-embed-text".to_string(),
-    })
+    }
 }
 
 /// Route to the configured embed backend: an explicit `[llm.embed]` section when
@@ -148,7 +151,7 @@ impl OllamaEmbed {
         let response = client
             .post(format!("{}/api/embed", self.url))
             .json(&body)
-            .timeout(Duration::from_secs(120))
+            .timeout(Duration::from_secs(self.timeout_s))
             .send()
             .await?;
         let json: serde_json::Value = {
