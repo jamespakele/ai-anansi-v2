@@ -1,5 +1,12 @@
 # Build stage
-FROM rust:latest AS builder
+#
+# The compiler is pinned deliberately. `rust:latest` now ships 1.100, where
+# sqlx 0.7.4 fails to compile (`E0277: the trait bound `!: Decode<'_>`` in
+# sqlx-postgres' stream receiver — rust-lang/rust#148922 type-inference
+# change). Verified 2026-11-20: `rust:latest` fails, `rust:1.98.1` succeeds on
+# the same tree. Bump this together with sqlx, and keep the CI test workflow's
+# RUST_TOOLCHAIN in sync so the image is built by the compiler the suite ran on.
+FROM rust:1.98.1-bookworm AS builder
 
 RUN apt-get update && apt-get install -y pkg-config musl-tools && rm -rf /var/lib/apt/lists/*
 RUN rustup target add x86_64-unknown-linux-musl
